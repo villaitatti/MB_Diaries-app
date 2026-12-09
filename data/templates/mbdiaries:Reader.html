@@ -2,9 +2,11 @@
   Diary reader, proposal from the 2026-12 usability review. Test page, not linked from anywhere:
     /resource/mbdiaries:Reader?diary=<diary IRI>&month=YYYY-MM   (month optional: no month = every page)
   &from=N starts the month at page N (search results link there; RS runs no template scripts, so no #anchor scrolling).
+  &q=words searches the whole diary: only matching pages, each with the passage around the first match highlighted
+  (the text panel itself cannot be marked up: it is rendered by rs-text-annotation-workspace and template scripts never run).
   Adds: month strip (each page belongs to the month of the closest dated page at or before it),
   page header with the manuscript's own date line, blank pages shown instead of skipped,
-  underlines styled as manuscript emphasis (not links), notes empty state,
+  date lines as underlined headings, every date line of the page in its header, notes empty state,
   one view switch (text and manuscript / text only / manuscript only) that also fixes phones.
   To adopt it as the diary page: copy into Template:mbdiaries-ontology:Diary and replace
   [[urlParam "diary"]] with [[this]] and iri="mbdiaries:Reader" urlqueryparam-diary="..." with iri="[[this]]".
@@ -64,9 +66,10 @@
             {{#each bindings}}
               <semantic-link class="mbr-month {{#ifCond month.value '==' '[[urlParam "month"]]'}}is-active{{/ifCond}}"
                 iri="mbdiaries:Reader" urlqueryparam-diary='[[urlParam "diary"]]' urlqueryparam-month="{{month.value}}"
-                title="{{pages.value}} pages, from page {{first.value}}">
+                title="{{pages.value}} pages, starting at page {{first.value}}">
                 <span class="mbr-month-name">{{dateTimeFormat month.value "MMM" "YYYY-MM"}}</span>
                 <span class="mbr-month-year">{{dateTimeFormat month.value "YYYY" "YYYY-MM"}}</span>
+                <span class="mbr-month-n">{{pages.value}} {{#ifCond pages.value "==" "1"}}page{{else}}pages{{/ifCond}}</span>
                 <span class="mbr-month-bar" style="width: calc({{pages.value}} * 2px)"></span>
               </semantic-link>
             {{/each}}
@@ -84,8 +87,26 @@
           <input type="radio" name="mbr-view" id="mbr-view-text"><label for="mbr-view-text">Text only</label>
           <input type="radio" name="mbr-view" id="mbr-view-image"><label for="mbr-view-image">Manuscript only</label>
         </fieldset>
-        <p class="mbr-legend"><span class="mbr-legend-u">Dotted underline</span>: underlined by Mary in the manuscript.</p>
+        <!-- Searches the whole diary on the server. No value attribute on the text box: RS would lock it (see mbdiaries:SearchV2). -->
+        <form class="mbr-search" method="get" role="search">
+          <input type="hidden" name="uri" value="mbdiaries:Reader">
+          <input type="hidden" name="diary" value="[[urlParam "diary"]]">
+          <label for="mbr-q" class="mbr-sr">Search this diary</label>
+          <input id="mbr-q" type="search" name="q" placeholder='[[#if (urlParam "q")]][[urlParam "q"]][[else]]Search this diary[[/if]]' autocomplete="off" required>
+          <button type="submit">Search</button>
+        </form>
       </div>
+
+      [[#if (urlParam "q")]]
+      <semantic-query
+        query="SELECT (COUNT(DISTINCT ?s) AS ?n) WHERE {
+            ?s mbdiaries-ontology:part_of <[[urlParam "diary"]]>; rdf:value ?str .
+            FILTER(CONTAINS(LCASE(REPLACE(?str, &quot;’&quot;, &quot;'&quot;)), LCASE(REPLACE(REPLACE('''[[urlParam "q"]]''', '&quot;', ''), &quot;’&quot;, &quot;'&quot;))))
+          }"
+        template='{{> count}}'>
+        <template id="count"><p class="mbr-from"><b>{{bindings.0.n.value}}</b> {{#ifCond bindings.0.n.value "==" "1"}}page mentions{{else}}pages mention{{/ifCond}} “[[urlParam "q"]]”. <semantic-link iri="mbdiaries:Reader" urlqueryparam-diary='[[urlParam "diary"]]'>Clear search</semantic-link></p></template>
+      </semantic-query>
+      [[/if]]
 
       [[#if (urlParam "from")]]
       <p class="mbr-from">Starting at page [[urlParam "from"]].
@@ -93,7 +114,18 @@
       [[/if]]
       <semantic-table
         id="mbr-table"
-        query='SELECT DISTINCT ?subject ?string ?document ?imageIRI ?index_num ?dateText WHERE {
+        query="SELECT DISTINCT ?subject ?string ?document ?imageIRI ?index_num ?days ?before ?hit ?after ?cut WHERE {
+            [[#if (urlParam "q")]]
+            ?subject mbdiaries-ontology:part_of <[[urlParam "diary"]]>; mbdiaries-ontology:index ?ix; rdf:value ?string .
+            BIND(xsd:integer(?ix) AS ?index_num)
+            BIND(LCASE(REPLACE(REPLACE('''[[urlParam "q"]]''', '&quot;', ''), &quot;’&quot;, &quot;'&quot;)) AS ?ql)
+            FILTER(CONTAINS(LCASE(REPLACE(?string, &quot;’&quot;, &quot;'&quot;)), ?ql))
+            BIND(STRLEN(STRBEFORE(LCASE(REPLACE(?string, &quot;’&quot;, &quot;'&quot;)), ?ql)) AS ?pos)
+            BIND(SUBSTR(?string, ?pos + 1, STRLEN(?ql)) AS ?hit)
+            BIND(IF(?pos > 140, 'yes', 'no') AS ?cut)
+            BIND(IF(?pos > 140, SUBSTR(?string, ?pos - 139, 140), SUBSTR(?string, 1, ?pos)) AS ?before)
+            BIND(SUBSTR(?string, ?pos + STRLEN(?ql) + 1, 200) AS ?after)
+            [[else]]
             [[#if (urlParam "month")]]
             {
               SELECT ?subject ?i (MAX(?j) AS ?anchor) WHERE {
@@ -102,39 +134,44 @@
                    crm:P108i_was_produced_by/crm:P4_has_time-span/crm:P86_falls_within ?date .
                 BIND(xsd:integer(?ix) AS ?i)
                 BIND(xsd:integer(?jx) AS ?j)
-                BIND(SUBSTR(STRAFTER(STR(?date), "/resource/date/"), 1, 4) AS ?y)
-                FILTER(?j <= ?i && ?y >= "1891" && ?y <= "1937")
+                BIND(SUBSTR(STRAFTER(STR(?date), '/resource/date/'), 1, 4) AS ?y)
+                FILTER(?j <= ?i && ?y >= '1891' && ?y <= '1937')
               } GROUP BY ?subject ?i
             }
             ?a mbdiaries-ontology:part_of <[[urlParam "diary"]]>; mbdiaries-ontology:index ?ax;
                crm:P108i_was_produced_by/crm:P4_has_time-span/crm:P86_falls_within ?adate .
             FILTER(xsd:integer(?ax) = ?anchor)
-            FILTER(STRSTARTS(STRAFTER(STR(?adate), "/resource/date/"), "[[urlParam "month"]]"))
+            FILTER(STRSTARTS(STRAFTER(STR(?adate), '/resource/date/'), '[[urlParam "month"]]'))
             BIND(?i AS ?index_num)
             [[else]]
             ?subject mbdiaries-ontology:part_of <[[urlParam "diary"]]>; mbdiaries-ontology:index ?ix .
             BIND(xsd:integer(?ix) AS ?index_num)
             [[/if]]
-            [[#if (urlParam "from")]]FILTER(?index_num >= xsd:integer("[[urlParam "from"]]"))[[/if]]
+            [[#if (urlParam "from")]]FILTER(?index_num >= xsd:integer('[[urlParam "from"]]'))[[/if]]
+            OPTIONAL { ?subject rdf:value ?string }
+            [[/if]]
             ?subject crm:P129i_is_subject_of ?document;
                      crm:P183i_has_representation ?imageIRI .
-            OPTIONAL { ?subject rdf:value ?string }
-            OPTIONAL {
-              ?subject crm:P108i_was_produced_by/crm:P4_has_time-span/mbdiaries-ontology:original_date_text ?dt .
-              BIND(REPLACE(?dt, "\\.+$", "") AS ?dateText)
-            }
-          } ORDER BY ASC(?index_num)'
+            OPTIONAL { ?subject crm:P108i_was_produced_by/crm:P4_has_time-span/mbdiaries-ontology:original_date_text ?dt }
+            # Every date line on the page (lines that open with a weekday), else the one date stored for the page.
+            # shortcut: misses entries that do not open with a weekday name; have the pipeline store every date per page if that matters.
+            BIND(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(?string, ''),
+                   '(?mi)^[ \\t]*((?:mon|tues|wednes|thurs|fri|satur|sun)day\\b.*?)[ .]*$', '§$1'),
+                   '(?m)^[^§\\n].*$', ''), '\\s*§', ' · '), '^ · |\\s+$', '') AS ?lines)
+            BIND(IF(?lines != '', ?lines, REPLACE(COALESCE(?dt, ''), '^\\s+|[\\s.]+$', '')) AS ?days)
+          } ORDER BY ASC(?index_num)"
         column-configuration='[{"displayName": "Text", "cellTemplate": "{{> page}}"}]'
-        options='{"showTableHeading": false, "showFilter": true}'
-        number-of-displayed-rows="[[#if (urlParam "month")]]40[[else]]15[[/if]]"
-        no-result-template="<p class='mbr-empty'>No pages for this month.</p>">
+        options='{"showTableHeading": false, "showFilter": false}'
+        number-of-displayed-rows="[[#if (urlParam "month")]]40[[else]][[#if (urlParam "q")]]40[[else]]15[[/if]][[/if]]"
+        no-result-template="<p class='mbr-empty'>[[#if (urlParam "q")]]No pages in this diary contain these words.[[else]]No pages for this month.[[/if]]</p>">
 
         <template id="page">
           <div class="mbr-page" id="page-{{index_num.value}}">
             <div class="mbr-page-head">
               <span class="mbr-page-n">Page {{index_num.value}}</span>
-              {{#if dateText.value}}<span class="mbr-page-date">{{dateText.value}}</span>{{/if}}
+              {{#if days.value}}<span class="mbr-page-date">{{days.value}}</span>{{/if}}
             </div>
+            {{#if hit.value}}<p class="mbr-match">{{#ifCond cut.value "==" "yes"}}…{{/ifCond}}{{before.value}}<mark>{{hit.value}}</mark>{{after.value}}…</p>{{/if}}
 
             {{#if string.value}}
             <rs-text-annotation-workspace
@@ -208,19 +245,20 @@
   /* Month strip: one row that scrolls sideways. Not sticky: the portal's fixed header and body{overflow-x:hidden} defeat position:sticky. */
   #mb_diaries_reader .mbr-months { display: flex; gap: 4px; overflow-x: auto; padding: 12px 8px; border-bottom: 1px solid var(--harvard-light-grey, #ddd); scrollbar-width: thin; }
   #mb_diaries_reader .mbr-months > div { display: contents; }
-  #mb_diaries_reader .mbr-month { flex: none; display: grid; grid-template-rows: auto auto 6px; gap: 2px; min-width: 64px; min-height: 44px; padding: 6px 10px; border-radius: 4px; color: var(--harvard-anthracite, #1d252c); text-decoration: none; font-size: 14px; line-height: 1.2; }
+  #mb_diaries_reader .mbr-month { flex: none; display: grid; grid-template-rows: auto auto auto 6px; gap: 2px; min-width: 64px; min-height: 44px; padding: 6px 10px; border-radius: 4px; color: var(--harvard-anthracite, #1d252c); text-decoration: none; font-size: 14px; line-height: 1.2; }
   #mb_diaries_reader .mbr-month:hover, #mb_diaries_reader .mbr-month:focus-visible { background: #f4e6e8; text-decoration: none; }
   #mb_diaries_reader .mbr-month:focus-visible { outline: 2px solid var(--mb-diaries-accent, #a51c30); outline-offset: 1px; }
   #mb_diaries_reader .mbr-month.is-active { background: var(--harvard-anthracite, #1d252c); color: #fff; }
   #mb_diaries_reader .mbr-month-name { font-weight: 700; }
   #mb_diaries_reader .mbr-month-year { font-size: 12px; opacity: .75; }
+  #mb_diaries_reader .mbr-month-n { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   #mb_diaries_reader .mbr-month-bar { display: block; max-width: 100%; min-width: 4px; height: 4px; align-self: end; border-radius: 2px; background: var(--mb-diaries-accent, #a51c30); opacity: .55; }
   #mb_diaries_reader .mbr-month.is-active .mbr-month-bar { background: #fff; opacity: 1; }
   #mb_diaries_reader .mbr-all { align-content: center; font-weight: 700; }
 
   #mb_diaries_reader .mbr-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 8px 0; }
   #mb_diaries_reader .mbr-view { display: inline-flex; border: 0; margin: 0; padding: 0; min-width: 0; }
-  #mb_diaries_reader .mbr-view legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #mb_diaries_reader .mbr-sr, #mb_diaries_reader .mbr-view legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   #mb_diaries_reader .mbr-view input { position: absolute; opacity: 0; pointer-events: none; }
   #mb_diaries_reader .mbr-view label { margin: 0; padding: 9px 14px; min-height: 40px; border: 1px solid #cfcac2; font-size: 14px; font-weight: 400; cursor: pointer; background: #fff; }
   #mb_diaries_reader .mbr-view label + input + label { border-left: 0; }
@@ -230,35 +268,39 @@
   #mb_diaries_reader .mbr-view input:checked + label { background: var(--harvard-anthracite, #1d252c); border-color: var(--harvard-anthracite, #1d252c); color: #fff; }
   #mb_diaries_reader .mbr-view input:focus-visible + label { outline: 2px solid var(--mb-diaries-accent, #a51c30); outline-offset: 2px; }
   #mb_diaries_reader .mbr-from { margin: 14px 8px 0; padding: 10px 14px; background: #f6f5f2; border-radius: 4px; font-size: 15px; }
-  #mb_diaries_reader .mbr-legend { margin: 0; font-size: 14px; color: #5d646d; }
-  #mb_diaries_reader .mbr-legend-u, #mb_diaries_reader .TextAnnotationEditor--textEditor u { font-style: italic; text-decoration: underline dotted rgba(165, 28, 48, .6); text-underline-offset: 3px; }
 
-  /* Griddle: filter box above the pages, no settings toggle, no row hover */
-  #mb_diaries_reader .top-section { position: static !important; width: auto !important; max-width: 560px; padding: 12px 8px 0; }
-  #mb_diaries_reader .griddle-settings-toggle { display: none !important; }
-  #mb_diaries_reader .top-section, #mb_diaries_reader .filter-container { box-sizing: border-box; max-width: 100%; }
+  /* Search box, where the underline legend used to be */
+  #mb_diaries_reader .mbr-search { display: flex; flex: 0 1 380px; min-width: 0; margin: 0; }
+  #mb_diaries_reader .mbr-search input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; font-size: 15px; border: 1px solid #cfcac2; border-right: 0; border-radius: 4px 0 0 4px; }
+  #mb_diaries_reader .mbr-search input:focus { outline: none; border-color: var(--harvard-anthracite, #1d252c); }
+  #mb_diaries_reader .mbr-search button { height: 40px; padding: 0 16px; border: 0; border-radius: 0 4px 4px 0; font-size: 14px; font-weight: 700; background: var(--harvard-anthracite, #1d252c); color: #fff; }
+
+  /* Griddle: no filter box (the search above replaces it), no settings toggle, no row hover */
+  #mb_diaries_reader .top-section, #mb_diaries_reader .griddle-settings-toggle { display: none !important; }
   #mb_diaries_reader td { padding: 0 !important; border: none !important; }
   #mb_diaries_reader tr.standard-row:hover { background-color: #fff !important; }
 
-  /* Page header: page number plus the date line as Mary wrote it */
-  #mb_diaries_reader .mbr-page { scroll-margin-top: 110px; padding-top: 36px; }
-  #mb_diaries_reader .mbr-page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; width: 60%; padding: 0 8px 6px; border-bottom: 1px solid var(--harvard-light-grey, #ddd); }
+  /* One grid per page: header, search match and text on the left (3/5), image and notes on the right,
+     starting level with the page number. The workspace box is flattened so its two panels join the grid. */
+  #mb_diaries_reader .mbr-page { scroll-margin-top: 110px; padding: 36px 20px 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-template-rows: auto auto 1fr; column-gap: 40px; align-items: start; }
+  #mb_diaries_reader .mbr-page > * { grid-column: 1; }
+  #mb_diaries_reader .mbr-page-head { grid-row: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; padding: 0 0 6px; border-bottom: 1px solid var(--harvard-light-grey, #ddd); }
   #mb_diaries_reader .mbr-page-n { color: var(--mb-diaries-accent, #a51c30); font-weight: 700; font-size: 16px; white-space: nowrap; }
   #mb_diaries_reader .mbr-page-date { font-size: 15px; color: #5d646d; }
-
-  /* Text and image, 60/40 as on the live diary page */
-  #mb_diaries_reader .TextAnnotationWorkspace--component { margin-top: 16px; display: flex !important; gap: 20px; padding: 0 20px; }
-  #mb_diaries_reader .TextAnnotationWorkspace--editorPanel { padding: 4px 30px 20px 0; flex: 1 1 60% !important; max-width: 60% !important; }
-  #mb_diaries_reader .TextAnnotationEditor--component { flex: 1 1 60% !important; max-width: 60% !important; }
-  #mb_diaries_reader .AnnotationSidebar--component { flex: 1 1 40% !important; max-width: 40% !important; }
-  #mb_diaries_reader .TextAnnotationWorkspace--annotationsPanel { flex: 1 1 40% !important; max-width: 40% !important; min-height: 400px; background: #fff; }
+  #mb_diaries_reader .mbr-match { grid-row: 2; margin: 12px 0 0; padding: 10px 14px; background: #fbf3f4; border-left: 3px solid var(--mb-diaries-accent, #a51c30); font-size: 16px; line-height: 1.6; }
+  #mb_diaries_reader .mbr-match mark { background: #f6d9dd; color: inherit; padding: 0 2px; border-radius: 2px; }
+  #mb_diaries_reader .mbr-page .TextAnnotationWorkspace--component { display: contents !important; }
+  #mb_diaries_reader .TextAnnotationWorkspace--editorPanel { grid-column: 1; grid-row: 3; padding: 16px 0 20px; flex: none !important; max-width: none !important; }
+  #mb_diaries_reader .TextAnnotationEditor--component { max-width: none !important; }
+  #mb_diaries_reader .TextAnnotationWorkspace--annotationsPanel { grid-column: 2; grid-row: 1 / 4; flex: none !important; max-width: none !important; width: auto !important; min-height: 400px; background: #fff; }
   #mb_diaries_reader .TextAnnotationEditor--textEditor { font-size: 20px; line-height: 1.7; color: var(--harvard-anthracite, #1d252c); }
   #mb_diaries_reader .sidebar-thumbnail-img { width: 100%; height: auto; border: 1px solid #ddd; border-radius: 4px; }
 
-  /* A paragraph that is a single underlined run is an entry's date line: show it as a heading, not as a link.
+  /* A paragraph that is a single underlined run is an entry's date line: a small-caps heading, underlined as in the manuscript.
+     Other underlines keep the browser's plain underline.
      shortcut: any fully-underlined paragraph gets this style; if non-date lines turn up, have the pipeline emit a class instead. */
   #mb_diaries_reader .TextAnnotationEditor--textEditor p:has(> [data-slate-object="text"]:only-child u) { margin-top: 1.1em; }
-  #mb_diaries_reader .TextAnnotationEditor--textEditor p:has(> [data-slate-object="text"]:only-child u) u { font-style: normal; text-decoration: none; font-variant: small-caps; font-weight: 700; letter-spacing: .03em; }
+  #mb_diaries_reader .TextAnnotationEditor--textEditor p:has(> [data-slate-object="text"]:only-child u) u { font-variant: small-caps; font-weight: 700; letter-spacing: .03em; text-underline-offset: 4px; }
 
   /* Notes tab: keep the existing "Notes" relabel, hide type chips when there is nothing, say so */
   #mb_diaries_reader .AnnotationSidebar--topNav { display: flex; }
@@ -270,17 +312,16 @@
   #mb_diaries_reader .AnnotationSidebar--annotationList:not(:has(.AnnotationSidebar--annotation:not(:empty)))::after { content: 'No notes on this page yet.'; display: block; padding: 14px; font-size: 15px; color: #5d646d; }
 
   /* Blank pages are shown, not skipped */
-  #mb_diaries_reader .mbr-blank { display: flex; gap: 20px; align-items: flex-start; padding: 16px 28px; color: #5d646d; }
+  #mb_diaries_reader .mbr-blank { grid-row: 3; display: flex; gap: 20px; align-items: flex-start; padding: 16px 0; color: #5d646d; }
   #mb_diaries_reader .mbr-blank img { width: 140px; border: 1px solid #ddd; border-radius: 4px; }
 
   /* View switch */
   #mb_diaries_reader:has(#mbr-view-text:checked) .TextAnnotationWorkspace--annotationsPanel { display: none !important; }
-  #mb_diaries_reader:has(#mbr-view-text:checked) .TextAnnotationWorkspace--editorPanel { flex-basis: 100% !important; max-width: 760px !important; }
-  #mb_diaries_reader:has(#mbr-view-text:checked) .mbr-page { padding-top: 12px; }
-  #mb_diaries_reader:has(#mbr-view-text:checked) .mbr-page-head { width: auto; max-width: 760px; border-bottom-style: dashed; }
+  #mb_diaries_reader:has(#mbr-view-text:checked) .mbr-page { grid-template-columns: minmax(0, 760px); padding-top: 12px; }
+  #mb_diaries_reader:has(#mbr-view-text:checked) .mbr-page-head { border-bottom-style: dashed; }
   #mb_diaries_reader:has(#mbr-view-image:checked) .TextAnnotationWorkspace--editorPanel { display: none !important; }
-  #mb_diaries_reader:has(#mbr-view-image:checked) .TextAnnotationWorkspace--annotationsPanel { flex-basis: 100% !important; max-width: 640px !important; }
-  #mb_diaries_reader:has(#mbr-view-image:checked) .mbr-page-head { width: auto; max-width: 640px; }
+  #mb_diaries_reader:has(#mbr-view-image:checked) .mbr-page { grid-template-columns: minmax(0, 640px); }
+  #mb_diaries_reader:has(#mbr-view-image:checked) .TextAnnotationWorkspace--annotationsPanel { grid-column: 1; grid-row: 3; }
 
   @media (max-width: 768px) {
     #mb_diaries_reader { padding: 0 0 40px; }
@@ -288,16 +329,13 @@
     #mb_diaries_reader .mbr-tools { padding: 8px; }
     #mb_diaries_reader .mbr-view { display: flex; width: 100%; }
     #mb_diaries_reader .mbr-view label { flex: 1; text-align: center; padding: 9px 6px; font-size: 13px; }
-    #mb_diaries_reader .mbr-legend { font-size: 13px; }
-    #mb_diaries_reader .top-section { max-width: none; }
-    #mb_diaries_reader .mbr-page-head, #mb_diaries_reader:has(#mbr-view-text:checked) .mbr-page-head { width: auto; }
-    #mb_diaries_reader .TextAnnotationWorkspace--component { flex-direction: column; padding: 0 12px; gap: 8px; }
-    #mb_diaries_reader .TextAnnotationWorkspace--editorPanel,
-    #mb_diaries_reader .TextAnnotationWorkspace--annotationsPanel { flex: none !important; max-width: none !important; width: 100% !important; padding: 0; min-height: 0; }
-    /* both: the manuscript first and short, the text under it */
-    #mb_diaries_reader .TextAnnotationWorkspace--annotationsPanel { order: -1; }
+    #mb_diaries_reader .mbr-search { flex-basis: 100%; }
+    /* one column: header, manuscript (short), search match, text */
+    #mb_diaries_reader .mbr-page, #mb_diaries_reader:has(#mbr-view-text:checked) .mbr-page, #mb_diaries_reader:has(#mbr-view-image:checked) .mbr-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; padding: 24px 12px 0; }
+    #mb_diaries_reader .TextAnnotationWorkspace--annotationsPanel, #mb_diaries_reader:has(#mbr-view-image:checked) .TextAnnotationWorkspace--annotationsPanel { grid-column: 1; grid-row: 2; min-height: 0; margin-top: 8px; }
+    #mb_diaries_reader .mbr-match { grid-row: 3; }
+    #mb_diaries_reader .TextAnnotationWorkspace--editorPanel, #mb_diaries_reader .mbr-blank { grid-row: 4; }
     #mb_diaries_reader:not(:has(#mbr-view-text:checked, #mbr-view-image:checked)) .sidebar-thumbnail-img { max-height: 45vh; width: auto; max-width: 100%; display: block; margin: 0 auto; }
     #mb_diaries_reader .TextAnnotationEditor--textEditor { font-size: 18px; }
-    #mb_diaries_reader .mbr-blank { padding: 12px; }
   }
 </style>
