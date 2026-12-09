@@ -1,0 +1,155 @@
+<!--
+  Search results, proposal from the 2026-12 usability review. Test page, not linked from anywhere:
+    /resource/mbdiaries:SearchV2?q=Keynes[&diary=<diary IRI>]
+  Each hit is a short passage around the first match with the term highlighted, its diary, page and month,
+  and links to that exact page in mbdiaries:Reader. Diary filter with counts. Literal (not regex) matching.
+  q goes into the SPARQL as a '''-quoted literal inside a double-quoted HTML attribute; typed double quotes are dropped
+  (matching is already by phrase), apostrophes ("Mary's") work, and a typed ' also matches the transcription's ’ (same length, so snippet offsets hold) (the live mbdiaries:Search breaks on an apostrophe).
+  shortcut: a q ending in an apostrophe or a backslash, or containing ''', still breaks the query
+  (read-only, no data risk); pass q through a semantic-search keyword facet if that ever matters.
+-->
+<link rel="stylesheet" href="../../assets/mb_diaries.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css">
+[[> mbdiaries:Header ]]
+
+<div id="mb_diaries_search2">
+  <semantic-context repository='qlever'>
+  <div class="ms-wrap">
+    <h1>Search the diaries</h1>
+
+    <form class="ms-form" method="get" role="search">
+      <input type="hidden" name="uri" value="mbdiaries:SearchV2">
+      <label for="ms-q" class="ms-sr">Words to find</label>
+      <input id="ms-q" type="search" name="q" value="[[urlParam "q"]]" placeholder='e.g. Keynes, Uffizi, Siena' autocomplete="off">
+      <button type="submit"><i class="fas fa-search" aria-hidden="true"></i> Search</button>
+    </form>
+
+    [[#if (urlParam "q")]]
+    <div class="ms-body">
+      <aside class="ms-facets" aria-label="Filter by diary">
+        <semantic-query
+          query="SELECT (COUNT(DISTINCT ?s) AS ?n) (COUNT(DISTINCT ?d) AS ?nd) WHERE {
+              ?s a mbdiaries-ontology:Page; rdf:value ?str; mbdiaries-ontology:part_of ?d .
+              FILTER(CONTAINS(LCASE(REPLACE(?str, &quot;’&quot;, &quot;'&quot;)), LCASE(REPLACE(REPLACE('''[[urlParam "q"]]''', '&quot;', ''), &quot;’&quot;, &quot;'&quot;))))
+              [[#if (urlParam "diary")]]FILTER(?d = <[[urlParam "diary"]]>)[[/if]]
+            }"
+          template='{{> count}}'>
+          <template id="count"><p class="ms-count"><b>{{bindings.0.n.value}}</b> {{#ifCond bindings.0.n.value "==" "1"}}page{{else}}pages{{/ifCond}} mention “[[urlParam "q"]]”</p></template>
+        </semantic-query>
+
+        <h2>Diary</h2>
+        [[#if (urlParam "diary")]]
+        <semantic-link class="ms-chip ms-clear" iri="mbdiaries:SearchV2" urlqueryparam-q="[[urlParam "q"]]">× All diaries</semantic-link>
+        [[/if]]
+        <semantic-query
+          query="SELECT ?d ?label (COUNT(DISTINCT ?s) AS ?n) (SAMPLE(?o) AS ?order) WHERE {
+              ?s a mbdiaries-ontology:Page; rdf:value ?str; mbdiaries-ontology:part_of ?d .
+              ?d rdfs:label ?label; mbdiaries-ontology:order ?o .
+              FILTER(CONTAINS(LCASE(REPLACE(?str, &quot;’&quot;, &quot;'&quot;)), LCASE(REPLACE(REPLACE('''[[urlParam "q"]]''', '&quot;', ''), &quot;’&quot;, &quot;'&quot;))))
+            } GROUP BY ?d ?label ORDER BY ?order"
+          template='{{> diaries}}'>
+          <template id="diaries">
+            {{#each bindings}}
+            <semantic-link class="ms-chip {{#ifCond d.value '==' '[[urlParam "diary"]]'}}is-active{{/ifCond}}" iri="mbdiaries:SearchV2" urlqueryparam-q="[[urlParam "q"]]" urlqueryparam-diary="{{d.value}}">
+              <span>{{label.value}}</span><span class="ms-n">{{n.value}}</span>
+            </semantic-link>
+            {{/each}}
+          </template>
+        </semantic-query>
+      </aside>
+
+      <div class="ms-results">
+        <semantic-table
+          id="ms-table"
+          query="SELECT ?d ?diary ?idx ?month ?before ?hit ?after ?cut ?order WHERE {
+              ?s a mbdiaries-ontology:Page; rdf:value ?str; mbdiaries-ontology:index ?ix; mbdiaries-ontology:part_of ?d .
+              FILTER(CONTAINS(LCASE(REPLACE(?str, &quot;’&quot;, &quot;'&quot;)), LCASE(REPLACE(REPLACE('''[[urlParam "q"]]''', '&quot;', ''), &quot;’&quot;, &quot;'&quot;))))
+              [[#if (urlParam "diary")]]FILTER(?d = <[[urlParam "diary"]]>)[[/if]]
+              BIND(xsd:integer(?ix) AS ?idx)
+              OPTIONAL {
+                SELECT ?s ?month WHERE {
+                  {
+                    SELECT ?s ?d2 (MAX(?j) AS ?anchor) WHERE {
+                      ?s a mbdiaries-ontology:Page; rdf:value ?str2; mbdiaries-ontology:index ?ix2; mbdiaries-ontology:part_of ?d2 .
+                      FILTER(CONTAINS(LCASE(REPLACE(?str2, &quot;’&quot;, &quot;'&quot;)), LCASE(REPLACE(REPLACE('''[[urlParam "q"]]''', '&quot;', ''), &quot;’&quot;, &quot;'&quot;))))
+                      ?p mbdiaries-ontology:part_of ?d2; mbdiaries-ontology:index ?jx;
+                         crm:P108i_was_produced_by/crm:P4_has_time-span/crm:P86_falls_within ?date .
+                      BIND(xsd:integer(?jx) AS ?j)
+                      BIND(SUBSTR(STRAFTER(STR(?date), '/resource/date/'), 1, 4) AS ?y)
+                      FILTER(?j <= xsd:integer(?ix2) && ?y >= '1891' && ?y <= '1937')
+                    } GROUP BY ?s ?d2
+                  }
+                  ?a mbdiaries-ontology:part_of ?d2; mbdiaries-ontology:index ?ax;
+                     crm:P108i_was_produced_by/crm:P4_has_time-span/crm:P86_falls_within ?adate .
+                  FILTER(xsd:integer(?ax) = ?anchor)
+                  BIND(SUBSTR(STRAFTER(STR(?adate), '/resource/date/'), 1, 7) AS ?month)
+                }
+              }
+              ?d rdfs:label ?diary; mbdiaries-ontology:order ?order .
+              BIND(LCASE(REPLACE(REPLACE('''[[urlParam "q"]]''', '&quot;', ''), &quot;’&quot;, &quot;'&quot;)) AS ?ql)
+              BIND(STRLEN(STRBEFORE(LCASE(REPLACE(?str, &quot;’&quot;, &quot;'&quot;)), ?ql)) AS ?pos)
+              BIND(SUBSTR(?str, ?pos + 1, STRLEN(?ql)) AS ?hit)
+              BIND(IF(?pos > 140, 'yes', 'no') AS ?cut)
+              BIND(IF(?pos > 140, SUBSTR(?str, ?pos - 139, 140), SUBSTR(?str, 1, ?pos)) AS ?before)
+              BIND(SUBSTR(?str, ?pos + STRLEN(?ql) + 1, 200) AS ?after)
+            } ORDER BY ?order ?idx"
+          tuple-template='{{> hit}}'
+          number-of-displayed-rows="20"
+          options='{"showFilter": false}'
+          no-result-template='No pages contain these words. Check the spelling, or try a shorter word.'>
+          <template id="hit">
+            <article class="ms-hit">
+              <h3>
+                <semantic-link iri="mbdiaries:Reader" urlqueryparam-diary="{{d.value}}" urlqueryparam-month="{{month.value}}" urlqueryparam-from="{{idx.value}}">
+                  {{#if month.value}}{{dateTimeFormat month.value "MMMM YYYY" "YYYY-MM"}}{{else}}Undated pages{{/if}}, page {{idx.value}}
+                </semantic-link>
+              </h3>
+              <p class="ms-meta">{{diary.value}}</p>
+              <p class="ms-kwic">{{#ifCond cut.value "==" "yes"}}…{{/ifCond}}{{before.value}}<mark>{{hit.value}}</mark>{{after.value}}…</p>
+            </article>
+          </template>
+        </semantic-table>
+      </div>
+    </div>
+    [[/if]]
+  </div>
+  </semantic-context>
+</div>
+
+<style>
+  #mb_diaries_search2 { background: #fff; color: var(--harvard-anthracite, #1d252c); }
+  #mb_diaries_search2 .ms-wrap { max-width: 1180px; margin: 0 auto; padding: 32px 20px 72px; }
+  #mb_diaries_search2 h1 { font-size: 36px; margin: 0 0 16px; }
+  #mb_diaries_search2 .ms-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #mb_diaries_search2 .ms-form { display: flex; max-width: 680px; margin: 0 0 28px; }
+  #mb_diaries_search2 .ms-form input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; font-size: 17px; border: 2px solid #cfcac2; border-right: 0; border-radius: 6px 0 0 6px; }
+  #mb_diaries_search2 .ms-form input:focus { outline: none; border-color: var(--harvard-crimson, #a51c30); }
+  #mb_diaries_search2 .ms-form button { height: 48px; padding: 0 20px; border: 0; border-radius: 0 6px 6px 0; background: var(--harvard-crimson, #a51c30); color: #fff; font-size: 15px; font-weight: 700; }
+  #mb_diaries_search2 .ms-body { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 32px; align-items: start; }
+  #mb_diaries_search2 .ms-facets { position: sticky; top: 16px; }
+  #mb_diaries_search2 .ms-facets h2 { font-size: 14px; font-weight: 700; margin: 18px 0 8px; color: #5d646d; }
+  #mb_diaries_search2 .ms-count { margin: 0; font-size: 16px; }
+  #mb_diaries_search2 .ms-chip { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; min-height: 40px; align-items: center; border-radius: 4px; color: inherit; text-decoration: none; font-size: 15px; }
+  #mb_diaries_search2 .ms-chip:hover { background: #f4e6e8; }
+  #mb_diaries_search2 .ms-chip.is-active { background: var(--harvard-anthracite, #1d252c); color: #fff; }
+  #mb_diaries_search2 .ms-clear { color: var(--harvard-crimson, #a51c30); font-weight: 700; }
+  #mb_diaries_search2 .ms-n { font-variant-numeric: tabular-nums; color: inherit; opacity: .7; }
+  #mb_diaries_search2 .ms-hit { padding: 16px 0; border-bottom: 1px solid #e3e1dd; }
+  #mb_diaries_search2 .ms-hit h3 { font-size: 19px; margin: 0; }
+  #mb_diaries_search2 .ms-hit h3 a { color: var(--harvard-anthracite, #1d252c); }
+  #mb_diaries_search2 .ms-hit h3 a:hover { color: var(--harvard-crimson, #a51c30); }
+  #mb_diaries_search2 .ms-meta { margin: 2px 0 6px; font-size: 14px; color: #5d646d; }
+  #mb_diaries_search2 .ms-kwic { margin: 0; font-size: 16px; line-height: 1.6; max-width: 72ch; }
+  #mb_diaries_search2 mark { background: #f6d9dd; color: inherit; padding: 0 2px; border-radius: 2px; }
+  /* semantic-table renders a Griddle table per tuple: flatten it */
+  #mb_diaries_search2 table, #mb_diaries_search2 tbody, #mb_diaries_search2 tr, #mb_diaries_search2 td { display: block; width: 100%; border: 0 !important; padding: 0 !important; background: none !important; }
+  #mb_diaries_search2 .griddle-settings-toggle, #mb_diaries_search2 .top-section { display: none !important; }
+  @media (max-width: 768px) {
+    #mb_diaries_search2 h1 { font-size: 28px; }
+    #mb_diaries_search2 .ms-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    #mb_diaries_search2 .ms-facets { position: static; }
+    #mb_diaries_search2 .ms-facets > div { display: flex; gap: 6px; overflow-x: auto; }
+    #mb_diaries_search2 .ms-chip { flex: none; }
+    #mb_diaries_search2 .ms-facets h2 { display: none; }
+  }
+</style>
