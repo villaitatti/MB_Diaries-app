@@ -87,6 +87,22 @@
           <input type="radio" name="mbr-view" id="mbr-view-text"><label for="mbr-view-text">Text only</label>
           <input type="radio" name="mbr-view" id="mbr-view-image"><label for="mbr-view-image">Manuscript only</label>
         </fieldset>
+        <div class="mbr-find">
+        <!-- Jump to a page or a date, then read on from there. No value attributes on visible inputs: RS would lock them. -->
+        <form class="mbr-search mbr-jump" method="get">
+          <input type="hidden" name="uri" value="mbdiaries:Reader">
+          <input type="hidden" name="diary" value="[[urlParam "diary"]]">
+          <label for="mbr-page">Page</label>
+          <input id="mbr-page" type="number" name="from" min="1" inputmode="numeric" placeholder='[[#if (urlParam "from")]][[urlParam "from"]][[else]]No.[[/if]]' required>
+          <button type="submit">Go</button>
+        </form>
+        <form class="mbr-search mbr-jump" method="get">
+          <input type="hidden" name="uri" value="mbdiaries:Reader">
+          <input type="hidden" name="diary" value="[[urlParam "diary"]]">
+          <label for="mbr-date">Date</label>
+          <input id="mbr-date" type="date" name="date" min="1891-01-01" max="1937-12-31" required>
+          <button type="submit">Go</button>
+        </form>
         <!-- Searches the whole diary on the server. No value attribute on the text box: RS would lock it (see mbdiaries:SearchV2). -->
         <form class="mbr-search" method="get" role="search">
           <input type="hidden" name="uri" value="mbdiaries:Reader">
@@ -95,6 +111,7 @@
           <input id="mbr-q" type="search" name="q" placeholder='[[#if (urlParam "q")]][[urlParam "q"]][[else]]Search this diary[[/if]]' autocomplete="off" required>
           <button type="submit">Search</button>
         </form>
+        </div>
       </div>
 
       [[#if (urlParam "q")]]
@@ -110,7 +127,11 @@
 
       [[#if (urlParam "from")]]
       <p class="mbr-from">Starting at page [[urlParam "from"]].
-        <semantic-link iri="mbdiaries:Reader" urlqueryparam-diary='[[urlParam "diary"]]' urlqueryparam-month='[[urlParam "month"]]'>Show the whole month</semantic-link></p>
+        [[#if (urlParam "month")]]<semantic-link iri="mbdiaries:Reader" urlqueryparam-diary='[[urlParam "diary"]]' urlqueryparam-month='[[urlParam "month"]]'>Show the whole month</semantic-link>[[else]]<semantic-link iri="mbdiaries:Reader" urlqueryparam-diary='[[urlParam "diary"]]'>Show all pages</semantic-link>[[/if]]</p>
+      [[/if]]
+      [[#if (urlParam "date")]]
+      <p class="mbr-from">Starting at the first page dated [[urlParam "date"]] or later.
+        <semantic-link iri="mbdiaries:Reader" urlqueryparam-diary='[[urlParam "diary"]]'>Show all pages</semantic-link></p>
       [[/if]]
       <semantic-table
         id="mbr-table"
@@ -148,6 +169,17 @@
             BIND(xsd:integer(?ix) AS ?index_num)
             [[/if]]
             [[#if (urlParam "from")]]FILTER(?index_num >= xsd:integer('[[urlParam "from"]]'))[[/if]]
+            [[#if (urlParam "date")]]
+            {
+              SELECT (MIN(xsd:integer(?jx)) AS ?start) WHERE {
+                ?d mbdiaries-ontology:part_of <[[urlParam "diary"]]>; mbdiaries-ontology:index ?jx;
+                   crm:P108i_was_produced_by/crm:P4_has_time-span/crm:P86_falls_within ?date .
+                BIND(SUBSTR(STRAFTER(STR(?date), '/resource/date/'), 1, 10) AS ?ymd)
+                FILTER(?ymd >= '[[urlParam "date"]]' && ?ymd <= '1937-12-31')
+              }
+            }
+            FILTER(?index_num >= ?start)
+            [[/if]]
             OPTIONAL { ?subject rdf:value ?string }
             [[/if]]
             ?subject crm:P129i_is_subject_of ?document;
@@ -163,7 +195,7 @@
         column-configuration='[{"displayName": "Text", "cellTemplate": "{{> page}}"}]'
         options='{"showTableHeading": false, "showFilter": false}'
         number-of-displayed-rows="[[#if (urlParam "month")]]40[[else]][[#if (urlParam "q")]]40[[else]]15[[/if]][[/if]]"
-        no-result-template="<p class='mbr-empty'>[[#if (urlParam "q")]]No pages in this diary contain these words.[[else]]No pages for this month.[[/if]]</p>">
+        no-result-template="<p class='mbr-empty'>[[#if (urlParam "q")]]No pages in this diary contain these words.[[else]][[#if (urlParam "date")]]No dated pages from this day on in this diary.[[else]]No pages here.[[/if]][[/if]]</p>">
 
         <template id="page">
           <div class="mbr-page" id="page-{{index_num.value}}">
@@ -270,8 +302,13 @@
   #mb_diaries_reader .mbr-from { margin: 14px 8px 0; padding: 10px 14px; background: #f6f5f2; border-radius: 4px; font-size: 15px; }
 
   /* Search box, where the underline legend used to be */
-  #mb_diaries_reader .mbr-search { display: flex; flex: 0 1 380px; min-width: 0; margin: 0; }
+  #mb_diaries_reader .mbr-search { display: flex; flex: 0 1 340px; min-width: 200px; margin: 0; }
   #mb_diaries_reader .mbr-search input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; font-size: 15px; border: 1px solid #cfcac2; border-right: 0; border-radius: 4px 0 0 4px; }
+  #mb_diaries_reader .mbr-find { flex: 1 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 16px; }
+  #mb_diaries_reader .mbr-jump { flex: none; align-items: center; }
+  #mb_diaries_reader .mbr-jump label { margin: 0 8px 0 0; font-size: 14px; font-weight: 700; }
+  #mb_diaries_reader .mbr-jump input[type=number] { flex: none; width: 84px; }
+  #mb_diaries_reader .mbr-jump input[type=date] { flex: none; width: 160px; }
   #mb_diaries_reader .mbr-search input:focus { outline: none; border-color: var(--harvard-anthracite, #1d252c); }
   #mb_diaries_reader .mbr-search button { height: 40px; padding: 0 16px; border: 0; border-radius: 0 4px 4px 0; font-size: 14px; font-weight: 700; background: var(--harvard-anthracite, #1d252c); color: #fff; }
 
