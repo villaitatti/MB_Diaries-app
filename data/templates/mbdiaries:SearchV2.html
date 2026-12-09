@@ -20,7 +20,8 @@
     <form class="ms-form" method="get" role="search">
       <input type="hidden" name="uri" value="mbdiaries:SearchV2">
       <label for="ms-q" class="ms-sr">Words to find</label>
-      <input id="ms-q" type="search" name="q" value="[[urlParam "q"]]" placeholder='e.g. Keynes, Uffizi, Siena' autocomplete="off">
+      <!-- No value attribute: RS makes it a React-controlled input that ignores typing. The current term shows as placeholder. -->
+      <input id="ms-q" type="search" name="q" placeholder='[[#if (urlParam "q")]][[urlParam "q"]][[else]]e.g. Keynes, Uffizi, Siena[[/if]]' autocomplete="off" required>
       <button type="submit"><i class="fas fa-search" aria-hidden="true"></i> Search</button>
     </form>
 
@@ -134,7 +135,11 @@
   #mb_diaries_search2 .ms-chip.is-active { background: var(--harvard-anthracite, #1d252c); color: #fff; }
   #mb_diaries_search2 .ms-clear { color: var(--harvard-crimson, #a51c30); font-weight: 700; }
   #mb_diaries_search2 .ms-n { font-variant-numeric: tabular-nums; color: inherit; opacity: .7; }
-  #mb_diaries_search2 .ms-hit { padding: 16px 0; border-bottom: 1px solid #e3e1dd; }
+  #mb_diaries_search2 .ms-hit { position: relative; padding: 16px 0; border-bottom: 1px solid #e3e1dd; }
+  /* The whole result opens the page, not just the title */
+  #mb_diaries_search2 .ms-hit h3 a::after { content: ''; position: absolute; inset: 0; }
+  #mb_diaries_search2 .ms-hit:hover { background: #faf7f5; }
+  #mb_diaries_search2 .ms-hit:hover h3 a { color: var(--harvard-crimson, #a51c30); text-decoration: underline; }
   #mb_diaries_search2 .ms-hit h3 { font-size: 19px; margin: 0; }
   #mb_diaries_search2 .ms-hit h3 a { color: var(--harvard-anthracite, #1d252c); }
   #mb_diaries_search2 .ms-hit h3 a:hover { color: var(--harvard-crimson, #a51c30); }
