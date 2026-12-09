@@ -221,7 +221,8 @@
               image-iri="{{imageIRI.value}}"
               image-id-pattern='BIND(REPLACE(STR(REPLACE(STR(?imageIRI),"/full/full/0/default.jpg","")), "(^.*)\\/(.*)$", "$2") AS ?imageID)
               BIND(?imageIRI AS ?carrierImageIRI)'
-              iiif-server-url="https://ids.lib.harvard.edu/ids/iiif">
+              iiif-server-url="https://ids.lib.harvard.edu/ids/iiif"
+              [[#if (urlParam "q")]]highlight="[[urlParam "q"]]"[[/if]]>
 
               <template id="fallback-template">
                 {{#> mbdiaries:template}} Missing type for annotation <semantic-link iri="{{ iri.value }}"></semantic-link>{{/ mbdiaries:template}}
@@ -333,6 +334,8 @@
   #mb_diaries_reader .mbr-page-n { color: var(--mb-diaries-accent, #a51c30); font-weight: 700; font-size: 16px; white-space: nowrap; }
   #mb_diaries_reader .mbr-page-date { font-size: 15px; color: #5d646d; }
   #mb_diaries_reader .mbr-match { grid-row: 2; margin: 12px 0 0; padding: 10px 14px; background: #fbf3f4; border-left: 3px solid var(--mb-diaries-accent, #a51c30); font-size: 16px; line-height: 1.6; }
+  /* In-text search marks: needs the RS build with the workspace highlight attribute; ignored before that. */
+  #mb_diaries_reader .TextAnnotationEditor--textEditor mark { background: #f6d9dd; color: inherit; padding: 0 1px; border-radius: 2px; }
   #mb_diaries_reader .mbr-match mark { background: #f6d9dd; color: inherit; padding: 0 2px; border-radius: 2px; }
   #mb_diaries_reader .mbr-page .TextAnnotationWorkspace--component { display: contents !important; }
   #mb_diaries_reader .TextAnnotationWorkspace--editorPanel { grid-column: 1; grid-row: 3; padding: 16px 0 20px; flex: none !important; max-width: none !important; }
