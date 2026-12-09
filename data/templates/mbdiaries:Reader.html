@@ -107,6 +107,9 @@
         <form class="mbr-search" method="get" role="search">
           <input type="hidden" name="uri" value="mbdiaries:Reader">
           <input type="hidden" name="diary" value="[[urlParam "diary"]]">
+          <!-- carried through the search so "Back to reading" returns to the same place -->
+          [[#if (urlParam "month")]]<input type="hidden" name="month" value="[[urlParam "month"]]">[[/if]]
+          [[#if (urlParam "from")]]<input type="hidden" name="from" value="[[urlParam "from"]]">[[/if]]
           <label for="mbr-q" class="mbr-sr">Search this diary</label>
           <input id="mbr-q" type="search" name="q" placeholder='[[#if (urlParam "q")]][[urlParam "q"]][[else]]Search this diary[[/if]]' autocomplete="off" required>
           <button type="submit">Search</button>
@@ -121,7 +124,7 @@
             FILTER(CONTAINS(LCASE(REPLACE(?str, &quot;’&quot;, &quot;'&quot;)), LCASE(REPLACE(REPLACE('''[[urlParam "q"]]''', '&quot;', ''), &quot;’&quot;, &quot;'&quot;))))
           }"
         template='{{> count}}'>
-        <template id="count"><p class="mbr-from"><b>{{bindings.0.n.value}}</b> {{#ifCond bindings.0.n.value "==" "1"}}page mentions{{else}}pages mention{{/ifCond}} “[[urlParam "q"]]”. <semantic-link iri="mbdiaries:Reader" urlqueryparam-diary='[[urlParam "diary"]]'>Clear search</semantic-link></p></template>
+        <template id="count"><p class="mbr-from"><b>{{bindings.0.n.value}}</b> {{#ifCond bindings.0.n.value "==" "1"}}page mentions{{else}}pages mention{{/ifCond}} “[[urlParam "q"]]”. <semantic-link class="mbr-back" iri="mbdiaries:Reader" urlqueryparam-diary='[[urlParam "diary"]]' [[#if (urlParam "month")]]urlqueryparam-month='[[urlParam "month"]]'[[/if]] [[#if (urlParam "from")]]urlqueryparam-from='[[urlParam "from"]]'[[/if]]>× Clear search, back to reading</semantic-link></p></template>
       </semantic-query>
       [[/if]]
 
@@ -203,7 +206,8 @@
               <span class="mbr-page-n">Page {{index_num.value}}</span>
               {{#if days.value}}<span class="mbr-page-date">{{days.value}}</span>{{/if}}
             </div>
-            {{#if hit.value}}<p class="mbr-match">{{#ifCond cut.value "==" "yes"}}…{{/ifCond}}{{before.value}}<mark>{{hit.value}}</mark>{{after.value}}…</p>{{/if}}
+            {{#if hit.value}}<p class="mbr-match">{{#ifCond cut.value "==" "yes"}}…{{/ifCond}}{{before.value}}<mark>{{hit.value}}</mark>{{after.value}}…
+              <semantic-link class="mbr-read" iri="mbdiaries:Reader" urlqueryparam-diary='[[urlParam "diary"]]' urlqueryparam-from="{{index_num.value}}">Read on from this page →</semantic-link></p>{{/if}}
 
             {{#if string.value}}
             <rs-text-annotation-workspace
@@ -299,7 +303,11 @@
   #mb_diaries_reader .mbr-view:not(:has(input:checked)) label[for=mbr-view-both],
   #mb_diaries_reader .mbr-view input:checked + label { background: var(--harvard-anthracite, #1d252c); border-color: var(--harvard-anthracite, #1d252c); color: #fff; }
   #mb_diaries_reader .mbr-view input:focus-visible + label { outline: 2px solid var(--mb-diaries-accent, #a51c30); outline-offset: 2px; }
-  #mb_diaries_reader .mbr-from { margin: 14px 8px 0; padding: 10px 14px; background: #f6f5f2; border-radius: 4px; font-size: 15px; }
+  #mb_diaries_reader .mbr-from { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 14px 8px 0; padding: 10px 14px; background: #f6f5f2; border-radius: 4px; font-size: 15px; }
+  #mb_diaries_reader .mbr-from a { color: var(--mb-diaries-accent, #a51c30); text-decoration: underline; text-underline-offset: 3px; }
+  #mb_diaries_reader .mbr-from a.mbr-back { margin-left: auto; padding: 6px 12px; border: 1px solid var(--harvard-anthracite, #1d252c); border-radius: 4px; color: var(--harvard-anthracite, #1d252c); text-decoration: none; font-weight: 700; font-size: 14px; }
+  #mb_diaries_reader .mbr-from a.mbr-back:hover { background: var(--harvard-anthracite, #1d252c); color: #fff; }
+  #mb_diaries_reader .mbr-read { display: block; margin-top: 6px; font-size: 14px; font-weight: 700; color: var(--mb-diaries-accent, #a51c30); }
 
   /* Search box, where the underline legend used to be */
   #mb_diaries_reader .mbr-search { display: flex; flex: 0 1 340px; min-width: 200px; margin: 0; }
